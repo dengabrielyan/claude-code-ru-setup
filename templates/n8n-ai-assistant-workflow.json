@@ -1,0 +1,301 @@
+{
+  "name": "AggreGate AI Assistant (Webhook / Telegram → DeepSeek & Claude)",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## Быстрая настройка (AggreGate AI)\n1. Создайте Credential типа **OpenAI** в n8n:\n   - **API Key**: `sk-ag-...` (из кабинета aggregate.surf)\n   - **Base URL**: `https://api.aggregate.surf/v1` (или `https://gw.aggregate.surf/v1` через VPN)\n   - **Organization ID**: оставьте пустым\n2. Привяжите Credential к узлу **OpenAI Chat Model (AggreGate AI)**.\n3. По умолчанию используется `deepseek-v4.1-flash` (1,40 / 4,20 ₽ за 1M токенов). Для сложных задач замените модель на `claude-sonnet-4.6` (34,6 / 172,8 ₽ за 1M).\n4. Для работы через Telegram включите узлы **Telegram Trigger** и **Reply via Telegram**.",
+        "height": 290,
+        "width": 480,
+        "color": 4
+      },
+      "id": "sticky-setup-notes",
+      "name": "Setup Instructions",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        180,
+        80
+      ]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "ai-assistant",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "node-webhook-trigger",
+      "name": "Webhook Trigger",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        200,
+        420
+      ],
+      "webhookId": "aggregate-ai-assistant-webhook"
+    },
+    {
+      "parameters": {
+        "updates": [
+          "message"
+        ],
+        "additionalFields": {}
+      },
+      "id": "node-telegram-trigger",
+      "name": "Telegram Trigger (Optional)",
+      "type": "n8n-nodes-base.telegramTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        200,
+        620
+      ],
+      "disabled": true,
+      "credentials": {
+        "telegramApi": {
+          "id": "REPLACE_WITH_TELEGRAM_CREDENTIAL_ID",
+          "name": "Telegram Bot API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "field-prompt",
+              "name": "prompt",
+              "value": "={{ $json.body?.prompt || $json.message?.text || 'Привет! Расскажи кратко о себе.' }}",
+              "type": "string"
+            },
+            {
+              "id": "field-model",
+              "name": "model",
+              "value": "={{ $json.body?.model || 'deepseek-v4.1-flash' }}",
+              "type": "string"
+            },
+            {
+              "id": "field-chat-id",
+              "name": "telegram_chat_id",
+              "value": "={{ $json.message?.chat?.id || '' }}",
+              "type": "string"
+            },
+            {
+              "id": "field-source",
+              "name": "source",
+              "value": "={{ $json.message?.chat?.id ? 'telegram' : 'webhook' }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "node-prepare-input",
+      "name": "Prepare Prompt & Model",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        460,
+        500
+      ]
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "={{ $json.prompt }}",
+        "options": {
+          "systemMessage": "Ты полезный инженерный ИИ-ассистент. Отвечай чётко, структурированно и на языке пользователя."
+        }
+      },
+      "id": "node-ai-agent",
+      "name": "AI Agent",
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 1.7,
+      "position": [
+        740,
+        420
+      ]
+    },
+    {
+      "parameters": {
+        "model": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('Prepare Prompt & Model').item.json.model || 'deepseek-v4.1-flash' }}"
+        },
+        "options": {
+          "baseURL": "https://api.aggregate.surf/v1",
+          "temperature": 0.3,
+          "timeout": 120000
+        }
+      },
+      "id": "node-openai-chat-model",
+      "name": "OpenAI Chat Model (AggreGate AI)",
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
+      "typeVersion": 1.2,
+      "position": [
+        740,
+        660
+      ],
+      "credentials": {
+        "openAiApi": {
+          "id": "REPLACE_WITH_AGGREGATE_OPENAI_CREDENTIAL_ID",
+          "name": "AggreGate AI (OpenAI Compatible)"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.aggregate.surf/v1/chat/completions",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "={{ 'Bearer ' + ($env.AGGREGATE_API_KEY || 'sk-ag-your-key') }}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ model: 'claude-sonnet-4.6', temperature: 0.3, max_tokens: 1500, messages: [{ role: 'system', content: 'Отвечай кратко и по делу на русском языке.' }, { role: 'user', content: $json.prompt }] }) }}",
+        "options": {
+          "timeout": 120000
+        }
+      },
+      "id": "node-http-request-claude",
+      "name": "AggreGate HTTP Request (Claude Sonnet 4.6 Alternative)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        740,
+        880
+      ],
+      "disabled": true
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ ok: true, model: $('Prepare Prompt & Model').item.json.model, reply: $json.output || $json.choices?.[0]?.message?.content || '' }) }}",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "id": "node-respond-webhook",
+      "name": "Reply via Webhook",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1060,
+        420
+      ]
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $('Prepare Prompt & Model').item.json.telegram_chat_id }}",
+        "text": "={{ $json.output || $json.choices?.[0]?.message?.content || 'Пустой ответ модели.' }}",
+        "additionalFields": {
+          "appendAttribution": false
+        }
+      },
+      "id": "node-reply-telegram",
+      "name": "Reply via Telegram (Optional)",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        1060,
+        620
+      ],
+      "disabled": true,
+      "credentials": {
+        "telegramApi": {
+          "id": "REPLACE_WITH_TELEGRAM_CREDENTIAL_ID",
+          "name": "Telegram Bot API"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Webhook Trigger": {
+      "main": [
+        [
+          {
+            "node": "Prepare Prompt & Model",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Telegram Trigger (Optional)": {
+      "main": [
+        [
+          {
+            "node": "Prepare Prompt & Model",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Prompt & Model": {
+      "main": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "OpenAI Chat Model (AggreGate AI)": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AI Agent": {
+      "main": [
+        [
+          {
+            "node": "Reply via Webhook",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Reply via Telegram (Optional)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "versionId": "aggregate-n8n-template-v1",
+  "meta": {
+    "templateCredsSetupCompleted": false
+  },
+  "tags": [
+    {
+      "name": "AggreGate AI"
+    },
+    {
+      "name": "AI Assistant"
+    }
+  ],
+  "pinData": {}
+}
